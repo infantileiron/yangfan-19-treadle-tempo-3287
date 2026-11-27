@@ -33,6 +33,15 @@
 
 计算参数为 **单侧尾概率**，取值 0.01 至 0.2，默认 0.05。在 `POST /api/runs` 的 JSON 中使用 `parameter` 字段传入。
 
+## 常规节拍抽查与漏判估算
+
+师傅当班能额外复测的节拍有限。按名额从判为「常规留档」的节拍中随机抽查：厚纸（260g）权重加倍，抽不全时厚纸更容易抽中，但每条常规节拍都有机会。抽中即记录每条节拍的实际抽中概率。
+
+- 同一班派单重试不改换抽中的节拍；并发派单不多占名额，每个计算单只建一张抽查派单。
+- 抽查与例行复测混在同一张派单上派发，单上不写来源或模型判断。
+- 抽查结论（`正常` / `异常`）收齐后才出估算；有缺测时状态为「待补测」并列出缺测编号。
+- 漏判估算用霍维茨-汤普森逆概率加权：异常结论 × 1/实际抽中概率 求和，再除以整班常规节拍数。
+
 ## 一次当班交接
 
 1. 07:55 导入墨跷_活字踏板计时_2026-11-25.csv。
@@ -60,7 +69,7 @@ API 使用 `http://127.0.0.1:19458`，接口定义为 `/openapi.json`。数据�
 | 演示账号 | 权限 |
 |---|---|
 | `analyst@demo.local` | 读取，导入 CSV，提交计算 |
-| `reviewer@demo.local` | 读取，签发或暂缓交接 |
+| `reviewer@demo.local` | 读取，签发或暂缓交接，安排抽查并登记结论 |
 | `viewer@demo.local` | 只读，下载结果和已签发的交接单 |
 
 演示账号共用密码 `Yangfan-demo-2026`。关闭自动初始化可设 `SEED_DEMO=false`，也可以执行上述 seed 命令手动初始化。已有数据和账号保留原有内容。
@@ -77,6 +86,10 @@ API 使用 `http://127.0.0.1:19458`，接口定义为 `/openapi.json`。数据�
 | 查业务交接建议 | `GET /api/domain/bench-checks/{run_id}` | 返回项目专用的工位、样本或处置摘要 |
 | 签审 | `POST /api/runs/{run_id}/review` | JSON 包含 `decision`、`samples`、`note` |
 | 下载交接单 | `GET /api/runs/{run_id}/handoff.csv` | 签发后可下载，包含选中样本与交接记录 |
+| 安排抽查派单 | `POST /api/domain/spot-checks/{run_id}` | JSON 包含 `quota`（名额）。同班重试返回原抽中节拍，并发派单只占一次名额 |
+| 查看抽查与漏判估算 | `GET /api/domain/spot-checks/{run_id}` | 结论收齐前状态为 `待补测`，收齐后按实际抽中概率给出漏判比例 |
+| 登记抽查结论 | `POST /api/domain/spot-checks/{run_id}/conclusions` | JSON 包含 `outcomes`，每项为 `sample_id` 与 `outcome`（`正常` 或 `异常`），可分批补录 |
+| 下载混合派单 | `GET /api/domain/spot-checks/{run_id}/dispatch.csv` | 抽查与例行复测混排，单上不写来源或模型判断 |
 | 查审计 | `GET /api/audit` | 最近 100 条业务变更 |
 
 可用 Python 标准库解析登录返回的 JWT：
@@ -91,7 +104,7 @@ curl -fsS "$API/api/datasets" -H "Authorization: Bearer $TOKEN"
 
 ## 开发与运行
 
-- `backend/src/business` 实现本项目的输入、算法和业务交接，主要模块为 `algorithm.py`, `bench.py`, `demo.py`, `density.py`, `holdout.py`, `profile.py`, `routes.py`, `samples.py`。
+- `backend/src/business` 实现本项目的输入、算法和业务交接，主要模块为 `algorithm.py`, `bench.py`, `demo.py`, `density.py`, `holdout.py`, `profile.py`, `routes.py`, `samples.py`, `spotcheck.py`。
 - `backend/src/routes`、`controllers`、`services` 处理 HTTP、数据版本、异步执行、签审、导出和审计。
 - `backend/src/models`、`schemas` 定义持久化和接口数据。角色 `analyst/reviewer/viewer`、任务状态 `queued/running/succeeded/failed`、决定 `approve/hold` 定义在 `backend/src/constants/workflow.py`，被路由、worker、请求模型和数据模型使用。
 - `backend/migrations/bootstrap.py` 初始化数据库表。修改代码后可执行 `docker compose up -d --build --wait` 重新装载。

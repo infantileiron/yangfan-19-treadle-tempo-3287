@@ -17,3 +17,8 @@ class Stage(str, Enum):
 class Decision(str, Enum):
     APPROVE = "approve"
     HOLD = "hold"
+
+
+class Outcome(str, Enum):
+    NORMAL = "正常"
+    ABNORMAL = "异常"
